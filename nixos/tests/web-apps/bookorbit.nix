@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ lib, pkgs, ... }:
 {
   name = "bookorbit";
 
@@ -18,6 +18,28 @@
       username = "admin";
       password = "Sup3rSecret";
       jsonArg = value: "'${lib.escape [ "\"" "'" ] (builtins.toJSON value)}'";
+
+      # Generate test documents separately so the tools used to create them
+      # cannot mask missing runtime dependencies in the BookOrbit package.
+      fixtures =
+        pkgs.runCommand "bookorbit-fixtures"
+          {
+            nativeBuildInputs = [
+              pkgs.groff
+              pkgs.groff.perl
+              pkgs.djvulibre
+            ];
+          }
+          ''
+            mkdir "$out"
+
+            # Place the ISBN in the page text to exercise pdftotext.
+            echo 'ISBN: 9780306406157' | groff -Tpdf > "$out/sample.pdf"
+
+            # Encode a 4x4 monochrome bitmap as a single-page DjVu document.
+            printf 'P1\n4 4\n0 1 1 0\n1 0 0 1\n1 0 0 1\n0 1 1 0\n' > page.pbm
+            cjb2 page.pbm "$out/page.djvu"
+          '';
 
       # Minimal valid EPUB (zip container), generated once and embedded so the test
       # needs no extra tooling inside the VM.
@@ -84,22 +106,43 @@
           library_id = library["id"]
           assert library_id, f"Expected a library id, got: {json.dumps(library)}"
 
+      curl = f"curl --fail --silent --header 'Authorization: Bearer {token}'"
+
+      def upload_book(path: str) -> int:
+          upload = json.loads(machine.succeed(
+              f"{curl} --form file=@{path} ${baseUrl}/api/v1/libraries/{library_id}/upload"
+          ))
+          assert upload["bookId"], f"Expected a book id, got: {json.dumps(upload)}"
+          return upload["bookId"]
+
       with subtest("Upload a book"):
           machine.succeed("echo '${sampleEpub}' | base64 -d > /tmp/test-book.epub")
-          upload = json.loads(machine.succeed(
-              "curl --fail --silent --header 'Authorization: Bearer " + token + "'"
-              + " --form file=@/tmp/test-book.epub"
-              + f" ${baseUrl}/api/v1/libraries/{library_id}/upload"
-          ))
-          book_id = upload["bookId"]
-          assert book_id, f"Expected a book id, got: {json.dumps(upload)}"
+          book_id = upload_book("/tmp/test-book.epub")
 
       with subtest("Uploaded book is retrievable"):
-          book = json.loads(machine.succeed(
-              "curl --fail --silent --header 'Authorization: Bearer " + token + "'"
-              + f" ${baseUrl}/api/v1/books/{book_id}"
-          ))
+          book = json.loads(machine.succeed(f"{curl} ${baseUrl}/api/v1/books/{book_id}"))
           assert book["id"] == book_id, f"Expected book {book_id}, got: {json.dumps(book)}"
           assert book["libraryId"] == library_id, f"Expected book in library {library_id}, got: {json.dumps(book)}"
+
+      with subtest("Extract a PDF cover and ISBN from page text"):
+          pdf_id = upload_book("${fixtures}/sample.pdf")
+          pdf_url = f"${baseUrl}/api/v1/books/{pdf_id}"
+          # Cover extraction runs asynchronously after upload.
+          machine.wait_until_succeeds(f"{curl} -o /dev/null {pdf_url}/cover", timeout=60)
+          isbns = json.loads(machine.succeed(f"{curl} {pdf_url}/isbn-candidates"))
+          assert any(item["isbn13"] == "9780306406157" for item in isbns["candidates"]), isbns
+
+      with subtest("Read the page count and render a DjVu page"):
+          djvu_id = upload_book("${fixtures}/page.djvu")
+          djvu_url = f"${baseUrl}/api/v1/books/{djvu_id}"
+          machine.wait_until_succeeds(f"{curl} -o /dev/null {djvu_url}/cover", timeout=60)
+          djvu = json.loads(machine.succeed(f"{curl} {djvu_url}"))
+          file_id = djvu["files"][0]["id"]
+          # BookOrbit invokes djvused and ddjvu through prlimit on Linux.
+          pages_url = f"${baseUrl}/api/v1/djvu/files/{file_id}/pages"
+          pages = json.loads(machine.succeed(f"{curl} {pages_url}"))
+          assert pages["pageCount"] == 1, pages
+          content_type = machine.succeed(f"{curl} -o /dev/null -w '%{{content_type}}' {pages_url}/0?size=1280")
+          assert content_type.strip() == "image/webp", content_type
     '';
 }

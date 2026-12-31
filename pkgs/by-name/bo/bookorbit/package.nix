@@ -8,11 +8,23 @@
   fetchPnpmDeps,
   pnpmConfigHook,
   ffmpeg,
+  poppler-utils,
+  djvulibre,
+  util-linuxMinimal,
   makeWrapper,
   nixosTests,
 }:
 let
   pnpm = pnpm_12;
+  serverPath = lib.makeBinPath (
+    [
+      ffmpeg
+      poppler-utils
+      djvulibre
+    ]
+    # BookOrbit uses prlimit to constrain DjVu decoding on Linux.
+    ++ lib.optional stdenv.hostPlatform.isLinux util-linuxMinimal
+  );
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "bookorbit";
@@ -85,7 +97,7 @@ stdenv.mkDerivation (finalAttrs: {
 
     makeWrapper ${nodejs}/bin/node $out/bin/bookorbit \
       --run "cd $out/lib/bookorbit" \
-      --prefix PATH : ${lib.makeBinPath [ ffmpeg ]} \
+      --prefix PATH : ${serverPath} \
       --set NODE_ENV production \
       --set APP_VERSION ${finalAttrs.version} \
       --add-flags "$out/lib/bookorbit/dist/main.js"
