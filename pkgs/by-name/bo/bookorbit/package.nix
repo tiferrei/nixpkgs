@@ -7,6 +7,7 @@
   pnpm_12,
   fetchPnpmDeps,
   pnpmConfigHook,
+  python3,
   ffmpeg,
   poppler-utils,
   djvulibre,
@@ -16,6 +17,7 @@
 }:
 let
   pnpm = pnpm_12;
+  koboPython = python3.withPackages (ps: [ ps.cloudscraper-enhanced ]);
   serverPath = lib.makeBinPath (
     [
       ffmpeg
@@ -100,6 +102,7 @@ stdenv.mkDerivation (finalAttrs: {
       --prefix PATH : ${serverPath} \
       --set NODE_ENV production \
       --set APP_VERSION ${finalAttrs.version} \
+      --set KOBO_CLOUDSCRAPER_PYTHON "${koboPython}/bin/python3" \
       --add-flags "$out/lib/bookorbit/dist/main.js"
 
     makeWrapper ${nodejs}/bin/node $out/bin/bookorbit-migrate \
