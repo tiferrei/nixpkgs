@@ -94,6 +94,7 @@ stdenv.mkDerivation (finalAttrs: {
          deploy $out/lib/bookorbit
 
     cp -r client/dist $out/lib/bookorbit/public
+    cp -r client/src/locales $out/lib/bookorbit/locales
     cp -r server/src/db/migrations $out/lib/bookorbit/migrations
     cp -r koreader-plugin $out/lib/bookorbit/koreader-plugin
 
