@@ -3385,6 +3385,8 @@ self: super: with self; {
 
   cloudscraper = callPackage ../development/python-modules/cloudscraper { };
 
+  cloudscraper-enhanced = callPackage ../development/python-modules/cloudscraper-enhanced { };
+
   cloudsmith-api = callPackage ../development/python-modules/cloudsmith-api { };
 
   cloudsplaining = callPackage ../development/python-modules/cloudsplaining { };
